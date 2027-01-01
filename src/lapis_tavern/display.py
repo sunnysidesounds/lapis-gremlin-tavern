@@ -72,7 +72,7 @@ def run(scene, fps, seed_phase, seconds=None, *, idle=False, live=False):
                     break
                 elif kind == 8:
                     button = flags & 255
-                    if button == 1:  # A cycles explicitly simulated states
+                    if button == 1 and not live:  # A cycles phases in standalone previews.
                         phases = tuple(Phase)
                         override = phases[(phases.index(override) + 1) % len(phases)] if override else Phase.IDLE
                         override_start = elapsed
@@ -80,10 +80,10 @@ def run(scene, fps, seed_phase, seconds=None, *, idle=False, live=False):
                         override = None
                     next_frame = now
             if visible and pending and now >= next_frame:
-                if override is not None:
-                    active = beat(override, elapsed-override_start)
-                elif live:
+                if live:
                     active = activity.frame(now)
+                elif override is not None:
+                    active = beat(override, elapsed-override_start)
                 elif idle:
                     active = beat(Phase.IDLE, elapsed)
                 else:

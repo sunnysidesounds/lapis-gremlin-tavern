@@ -50,8 +50,8 @@ light returns to idle.
 This shared indicator reports device activity without providing per-chat
 status or token speed.
 
-**A** cycles manual simulation states. Press the fingerprint button to return
-to live activity. After a reboot or after closing Tavern, run
+The installed app follows the live activity signal. After a reboot or after
+closing Tavern, run
 `~/.local/bin/tavern start` from the Lapis Terminal. Use `tavern stop` or
 `tavern status` when `~/.local/bin` is on your PATH.
 

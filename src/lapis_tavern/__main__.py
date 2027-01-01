@@ -33,6 +33,8 @@ def main():
         parser.error("--time must be between 0 and 86400 seconds")
     if args.live and (args.snapshot or args.benchmark):
         parser.error("--live requires the on-device window")
+    if args.live and args.phase:
+        parser.error("--phase is available in standalone previews")
     scene = Tavern(args.seed, args.reduced_motion)
     phase = Phase[args.phase.upper()] if args.phase else None
     if args.snapshot:

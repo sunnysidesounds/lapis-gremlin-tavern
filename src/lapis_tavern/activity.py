@@ -10,6 +10,7 @@ _POLL = 0.30
 _STALE = 2.0
 _WAKE = 0.65
 _COOLDOWN = 3.85
+_FIRST_ARRIVAL = 48
 
 
 def led_busy(properties):
@@ -50,11 +51,11 @@ class Activity:
             if age < _WAKE:
                 return beat(Phase.PROMPT, age)
             active = beat(Phase.PROCESSING, age - _WAKE)
-            return Beat(active.phase, active.age, active.chaos, live=True)
+            return Beat(active.phase, active.age, max(_FIRST_ARRIVAL, active.chaos), live=True)
         age = self.ended-self.started-_WAKE
         cooldown = max(0, now-self.ended)
-        peak = beat(Phase.PROCESSING, age).chaos
-        if age <= 0 or peak < 48 or cooldown >= _COOLDOWN:
+        peak = max(_FIRST_ARRIVAL, beat(Phase.PROCESSING, age).chaos)
+        if age <= 0 or cooldown >= _COOLDOWN:
             return beat(Phase.IDLE, 0)
         decline = max(0, cooldown-1.85) * 42 if peak >= 87 else cooldown * 67
         return Beat(Phase.PROCESSING, age+cooldown, max(10, peak-int(decline)),

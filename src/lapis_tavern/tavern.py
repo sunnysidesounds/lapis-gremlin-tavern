@@ -309,7 +309,8 @@ def processing_crowd(c, beat, reduced):
     for index, destination, floor, kind in _CROWD_SEATS:
         if index >= count:
             break
-        elapsed = max(0, beat.age - (_ARRIVALS[index] - 38) / 10)
+        entry_age = 0 if beat.live and index == 0 else (_ARRIVALS[index] - 38) / 10
+        elapsed = max(0, beat.age - entry_age)
         # High manual chaos also calls in arrivals before the demo thresholds.
         entered = min(1, max(elapsed / 0.8, (peak - _ARRIVALS[index]) / 14))
         x = 18 + round((destination - 18) * entered)

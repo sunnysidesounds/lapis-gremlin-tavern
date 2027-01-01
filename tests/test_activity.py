@@ -43,6 +43,14 @@ class NativeActivity(unittest.TestCase):
             live.observe(now, False)
         self.assertEqual(live.frame(13).phase, Phase.IDLE)
 
+    def test_the_first_visitor_appears_during_a_short_response(self):
+        live = Activity()
+        live.observe(0, True)
+        live.observe(0.75, True)
+        self.assertEqual(processing_arrivals(live.frame(0.75)), 1)
+        live.observe(1, False)
+        self.assertEqual(processing_arrivals(live.frame(1.2)), 0)
+
     def test_long_chat_reaches_chaos_and_keeps_the_crowd_until_it_ends(self):
         live = Activity()
         for now in range(6):
