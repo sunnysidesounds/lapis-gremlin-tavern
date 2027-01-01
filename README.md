@@ -82,3 +82,7 @@ activity light exposes no token rate, tool details, or result status.
 
 See [device discovery](docs/device-discovery.md) for the verified platform
 interfaces and [architecture](docs/architecture.md) for the milestone scope.
+
+## License
+
+Gremlin Tavern is released under the [MIT License](LICENSE).
