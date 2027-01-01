@@ -47,14 +47,18 @@ class Activity:
             return beat(Phase.IDLE, 0)
         if self.ended is None:
             age = max(0, now-self.started)
-            return beat(Phase.PROMPT, age) if age < _WAKE else beat(Phase.PROCESSING, age-_WAKE)
+            if age < _WAKE:
+                return beat(Phase.PROMPT, age)
+            active = beat(Phase.PROCESSING, age - _WAKE)
+            return Beat(active.phase, active.age, active.chaos, live=True)
         age = self.ended-self.started-_WAKE
         cooldown = max(0, now-self.ended)
         peak = beat(Phase.PROCESSING, age).chaos
         if age <= 0 or peak < 48 or cooldown >= _COOLDOWN:
             return beat(Phase.IDLE, 0)
         decline = max(0, cooldown-1.85) * 42 if peak >= 87 else cooldown * 67
-        return Beat(Phase.PROCESSING, age+cooldown, max(10, peak-int(decline)), cooldown, peak)
+        return Beat(Phase.PROCESSING, age+cooldown, max(10, peak-int(decline)),
+                    cooldown=cooldown, peak_chaos=peak, live=True)
 
 
 @contextmanager

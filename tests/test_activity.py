@@ -1,8 +1,13 @@
 import unittest
+from unittest.mock import patch
 
 from lapis_tavern.activity import Activity, led_busy
 from lapis_tavern.animation import Phase
-from lapis_tavern.tavern import processing_arrivals
+from lapis_tavern.pixels import Surface
+from lapis_tavern.tavern import (
+    lamp_pose, looping_scramble, processing_arrivals, runner_position,
+    scramble_time, throw_props,
+)
 
 
 class NativeActivity(unittest.TestCase):
@@ -37,6 +42,54 @@ class NativeActivity(unittest.TestCase):
         for now in (11, 12, 13):
             live.observe(now, False)
         self.assertEqual(live.frame(13).phase, Phase.IDLE)
+
+    def test_long_chat_reaches_chaos_and_keeps_the_crowd_until_it_ends(self):
+        live = Activity()
+        for now in range(6):
+            live.observe(now, True)
+        self.assertTrue(lamp_pose(live.frame(6), False)[2])
+        self.assertIsNone(scramble_time(live.frame(6)))
+
+        for now in range(6, 61):
+            live.observe(now, True)
+        peak = live.frame(60)
+        elapsed = scramble_time(peak)
+        self.assertFalse(lamp_pose(peak, False)[2])
+        self.assertIsNone(peak.cooldown)
+        self.assertEqual(processing_arrivals(peak), 6)
+        self.assertGreater(elapsed, 50)
+        for actor in range(10):
+            start = runner_position(actor, elapsed, False, repeat=True)
+            later = runner_position(actor, elapsed + 0.31, False, repeat=True)
+            self.assertTrue(start[3])
+            self.assertNotEqual(start[:2], later[:2])
+
+        live.observe(60, False)
+        exit_scene = live.frame(60)
+        self.assertTrue(looping_scramble(exit_scene))
+        self.assertEqual(scramble_time(exit_scene), elapsed)
+        self.assertEqual(runner_position(9, elapsed, False, repeat=True, ending=elapsed),
+                         runner_position(9, elapsed, False, repeat=True))
+        live.observe(63, False)
+        self.assertIsNone(runner_position(9, elapsed+3, False, repeat=True, ending=elapsed))
+        live.observe(64, False)
+        self.assertEqual(live.frame(64).phase, Phase.IDLE)
+
+    def test_live_throw_schedule_keeps_running_then_finishes_in_flight_props(self):
+        live = Activity()
+        for now in range(17):
+            live.observe(now, True)
+        active = live.frame(16)
+        scene = Surface()
+        with patch("lapis_tavern.tavern.draw_tossed_bottle") as bottle:
+            throw_props(scene, active, 8.4, False, repeat=True)
+            self.assertGreaterEqual(bottle.call_count, 2)
+            bottle.reset_mock()
+            throw_props(scene, active, 8.4, False, repeat=True, ending=8.35)
+            self.assertGreater(bottle.call_count, 0)
+            bottle.reset_mock()
+            throw_props(scene, active, 9.8, False, repeat=True, ending=8.35)
+            bottle.assert_not_called()
 
     def test_short_chat_and_missing_samples_return_to_idle(self):
         live = Activity()

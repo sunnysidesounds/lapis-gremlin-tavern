@@ -25,6 +25,7 @@ class Beat:
     chaos: int
     cooldown: float | None = None
     peak_chaos: int | None = None
+    live: bool = False
 
 
 def beat(phase, age, chaos=None):

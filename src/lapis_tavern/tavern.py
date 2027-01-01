@@ -3,7 +3,7 @@ from datetime import datetime
 from math import cos, pi, sin
 from random import Random
 
-from .animation import Phase, idle_action
+from .animation import PROCESSING_COOLDOWN, Phase, idle_action
 from .pixels import Surface
 
 
@@ -152,6 +152,7 @@ _RUN_ENDS = (_SCRAMBLE_END, 3.53, _SCRAMBLE_END, _SCRAMBLE_END,
 _THROW_LEADUP = ((3.5, 4, "bottle", 48), (4.05, 1, "popcorn", -38),
                  (4.74, 5, "bottle", 46), (5.42, 0, "bottle", 39),
                  (5.78, 6, "popcorn", 47), (5.89, 8, "bottle", -40))
+_THROW_PERIOD = 2.25
 _THROW_SCRAMBLE = ((0.17, 7, "popcorn", 47), (0.34, 2, "bottle", -47),
                    (0.55, 4, "bottle", 58), (0.72, 1, "popcorn", -45),
                    (0.92, 6, "bottle", 39), (1.12, 0, "bottle", -45),
@@ -163,50 +164,94 @@ def walking_stride(elapsed):
     return round(5 * sin(elapsed * 6.283 / _WALK_CYCLE))
 
 
+def looping_scramble(beat):
+    """Long live requests reach the scramble before their busy signal ends."""
+    busy_age = beat.age - (beat.cooldown or 0)
+    return beat.live and busy_age >= PROCESSING_COOLDOWN
+
+
+def release_age(beat):
+    if looping_scramble(beat):
+        return beat.age - PROCESSING_COOLDOWN
+    return beat.cooldown
+
+
 def scramble_time(beat):
-    if (beat.cooldown is not None and beat.cooldown >= _SCRAMBLE_AT
+    since_release = release_age(beat)
+    if (since_release is not None and since_release >= _SCRAMBLE_AT
             and processing_arrivals(beat) > _SWINGER):
-        return beat.cooldown - _SCRAMBLE_AT
+        return since_release - _SCRAMBLE_AT
     return None
 
 
-def runner_position(actor, elapsed, reduced):
+def _route_position(route, progress):
+    position = progress * (len(route) - 1)
+    leg = min(len(route) - 2, int(position))
+    fraction = position - leg
+    x0, y0 = route[leg]
+    x1, y1 = route[leg + 1]
+    return (round(x0 + (x1 - x0) * fraction), round(y0 + (y1 - y0) * fraction))
+
+
+def runner_position(actor, elapsed, reduced, *, repeat=False, ending=None):
     kind, route = _RUNS[actor]
     duration = _RUN_ENDS[actor] - _SCRAMBLE_AT
+    if repeat:
+        loop = (*route[:-1], route[0])
+        running_time = elapsed if ending is None else min(elapsed, ending)
+        period = 1.85 + (actor % 4) * 0.23
+        x, y = _route_position(loop, (running_time % period) / period)
+        if ending is not None and elapsed > ending:
+            # Continue from the last running pose and head for the exit/station.
+            route = ((x, y), route[-2], route[-1])
+            elapsed -= ending
+        else:
+            bounce = 0 if reduced else abs(walking_stride(elapsed + actor/10))//2
+            return (x, y-bounce, kind, True)
+
     if elapsed >= duration:
         if actor >= _RESIDENTS:
             return None
         return (*route[-1], kind, False)
-    position = min(len(route) - 1, max(0, elapsed / duration * (len(route) - 1)))
-    leg = min(len(route) - 2, int(position))
-    progress = position - leg
-    x0, y0 = route[leg]
-    x1, y1 = route[leg + 1]
+    x, y = _route_position(route, max(0, elapsed / duration))
     bounce = 0 if reduced else abs(walking_stride(elapsed + actor/10))//2
-    return (round(x0+(x1-x0)*progress), round(y0+(y1-y0)*progress)-bounce, kind, True)
+    return (x, y-bounce, kind, True)
 
 
-def scramble(c, elapsed, reduced, cast_size):
+def scramble_throws(elapsed, repeat, ending):
+    if not repeat:
+        yield from _THROW_SCRAMBLE
+        return
+    cycle = elapsed // _THROW_PERIOD
+    for round_number in range(max(0, int(cycle)-1), int(cycle)+1):
+        for start, actor, prop, distance in _THROW_SCRAMBLE:
+            release = round_number * _THROW_PERIOD + start
+            if ending is None or release <= ending:
+                yield (release, actor, prop, distance)
+
+
+def scramble(c, elapsed, reduced, cast_size, *, repeat=False, ending=None):
+    throws = tuple(scramble_throws(elapsed, repeat, ending)) if not reduced else ()
     runners = []
     for actor in range(cast_size):
-        pose = runner_position(actor, elapsed, reduced)
+        pose = runner_position(actor, elapsed, reduced, repeat=repeat, ending=ending)
         if pose is not None:
             runners.append((*pose, actor))
     for x, y, kind, moving, actor in sorted(runners, key=lambda pose: pose[1]):
         stride = walking_stride(elapsed + actor/10) if moving and not reduced else 0
-        toss = next((1 if distance > 0 else -1 for start, thrower, _, distance in _THROW_SCRAMBLE
-                     if actor == thrower and -0.10 <= elapsed-start < 0.18), 0) if not reduced else 0
+        toss = next((1 if distance > 0 else -1 for start, thrower, _, distance in throws
+                     if actor == thrower and -0.10 <= elapsed-start < 0.18), 0)
         critter(c, x, y, kind, "gasp" if moving else "", legs=stride, toss=toss)
 
 
-def throw_props(c, beat, elapsed, reduced):
+def throw_props(c, beat, elapsed, reduced, *, repeat=False, ending=None):
     if reduced:
         return
     if elapsed is None:
         throws = _THROW_LEADUP
         timer = beat.age
     else:
-        throws = _THROW_SCRAMBLE
+        throws = scramble_throws(elapsed, repeat, ending)
         timer = elapsed
     cast_size = _RESIDENTS + processing_arrivals(beat)
     for start, actor, prop, distance in throws:
@@ -218,7 +263,7 @@ def throw_props(c, beat, elapsed, reduced):
         if elapsed is None:
             x, y = _RUNS[actor][1][0]
         else:
-            x, y, _, _ = runner_position(actor, start, False)
+            x, y, _, _ = runner_position(actor, start, False, repeat=repeat, ending=ending)
         origin = x + (7 if distance > 0 else -7)
         px = round(origin + distance*travel)
         py = round(y - 5 - 96*travel*(1-travel))
@@ -249,13 +294,16 @@ def processing_crowd(c, beat, reduced):
     count = processing_arrivals(beat)
     elapsed = scramble_time(beat)
     if elapsed is not None:
-        scramble(c, elapsed, reduced, _RESIDENTS + count)
-        throw_props(c, beat, elapsed, reduced)
+        repeat = looping_scramble(beat)
+        ending = max(0, elapsed-beat.cooldown) if repeat and beat.cooldown is not None else None
+        scramble(c, elapsed, reduced, _RESIDENTS + count, repeat=repeat, ending=ending)
+        throw_props(c, beat, elapsed, reduced, repeat=repeat, ending=ending)
         return
 
     peak = beat.chaos if beat.peak_chaos is None else beat.peak_chaos
-    landed = beat.cooldown is not None and beat.cooldown >= _FALL_TIME
-    impact_age = beat.cooldown - _FALL_TIME if landed else 0
+    since_release = release_age(beat)
+    landed = since_release is not None and since_release >= _FALL_TIME
+    impact_age = since_release - _FALL_TIME if landed else 0
     recoil = max(0.0, 1 - impact_age/0.46) if landed and not reduced else 0
     separation = (-3, -11, 11, 0, 0, 0)
     for index, destination, floor, kind in _CROWD_SEATS:
@@ -303,10 +351,11 @@ def _swing_position(age, reduced):
 
 def lamp_pose(beat, reduced):
     """Swing in from the left, release at slowdown, then tumble into the crowd."""
-    if beat.cooldown is None:
+    since_release = release_age(beat)
+    if since_release is None:
         return (*_swing_position(beat.age, reduced), True)
-    x, y = _swing_position(beat.age - beat.cooldown, reduced)
-    progress = min(1, beat.cooldown / _FALL_TIME)
+    x, y = _swing_position(beat.age - since_release, reduced)
+    progress = min(1, since_release / _FALL_TIME)
     landing_x, landing_y = _LANDING_SPOT
     return (round(x + (landing_x-x)*progress),
             round(y + (landing_y-y)*progress**2), False)
