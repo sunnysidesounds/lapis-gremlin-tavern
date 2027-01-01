@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gremlin Tavern Simulator</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui; background: #171513; color: #f2e9db; }
+  body { margin: 26px auto; padding: 0 18px; width: max-content; max-width: calc(100% - 36px); }
+  h1 { font-size: 1.45rem; margin: 0 0 12px; }
+  #screen { display: block; image-rendering: pixelated; background: black; border: 1px solid #847263; }
+  #viewport { overflow: auto; max-width: 100%; }
+  fieldset { border: 1px solid #847263; display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 16px 0; }
+  label { display: flex; align-items: center; gap: 7px; }
+  input[type=number] { width: 5.5ch; } output { font-variant-numeric: tabular-nums; }
+</style>
+<h1>Gremlin Tavern Simulator</h1>
+<div id="viewport"><img id="screen" width="800" height="480" alt="Monochrome pixel-art tavern preview"></div>
+<fieldset>
+  <legend>Simulation</legend>
+  <label>State <select id="phase"><option value="">Automatic demo</option><option>IDLE</option><option>PROMPT</option><option>PROCESSING</option><option>SUCCESS</option><option>ERROR</option></select></label>
+  <label><input type="checkbox" id="auto" checked> Automatic chaos</label>
+  <label>Chaos <input id="chaos" type="range" min="0" max="100" value="45" disabled><output id="amount">45</output></label>
+  <label>Speed <select id="speed"><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+  <label>Scale <select id="scale"><option>1</option><option selected>2</option><option>3</option></select></label>
+  <label>Seed <input id="seed" type="number" value="1986"></label>
+  <label><input id="reduced" type="checkbox"> Reduced motion</label>
+</fieldset>
+<button id="play" type="button">Pause</button>
+<button id="step" type="button">Step frame</button>
+<button id="restart" type="button">Restart</button>
+<a id="save" download="tavern.png">Save PNG</a>
+<output id="status" aria-live="polite"></output>
+<script>
+  const $ = id => document.getElementById(id);
+  const interval = 125;
+  let time = 0, paused = false, drawing = false, dirty = true, last = performance.now();
+  let count = 0, sampleStart = last, frameURL = null, frameError = false;
+  const MAX_TIME = 86400;
+  async function draw() {
+    if (drawing) return;
+    drawing = true;
+    dirty = false;
+    const seed = $("seed").valueAsNumber;
+    const params = new URLSearchParams({t: time.toFixed(3),
+      seed: Number.isSafeInteger(seed) ? seed : 1986,
+      phase: $("phase").value, reduced: $("reduced").checked ? 1 : 0});
+    if (!$("auto").checked) params.set("chaos", $("chaos").value);
+    try {
+      const response = await fetch("/frame.png?" + params);
+      if (!response.ok) throw new Error("Could not load preview frame");
+      const next = URL.createObjectURL(await response.blob());
+      $("screen").src = next;
+      $("save").href = next;
+      if (frameURL) URL.revokeObjectURL(frameURL);
+      frameURL = next;
+      frameError = false;
+      count++;
+    } catch {
+      frameError = true;
+      $("status").textContent = "Frame unavailable";
+    } finally {
+      drawing = false;
+    }
+  }
+  $("phase").onchange = $("restart").onclick = () => { time = 0; dirty = true; };
+  $("auto").onchange = () => { $("chaos").disabled = $("auto").checked; dirty = true; };
+  $("chaos").oninput = () => { $("amount").value = $("chaos").value; dirty = true; };
+  $("seed").oninput = $("reduced").onchange = () => { dirty = true; };
+  $("scale").onchange = () => { $("screen").width = 400 * $("scale").value; $("screen").height = 240 * $("scale").value; };
+  function pause(value) { paused = value; $("play").textContent = paused ? "Resume" : "Pause"; }
+  $("play").onclick = () => pause(!paused);
+  $("step").onclick = () => { pause(true); time = (time + interval / 1000 * $("speed").value) % MAX_TIME; dirty = true; };
+  setInterval(() => {
+    const now = performance.now();
+    if (!paused) time = (time + (now - last) / 1000 * $("speed").value) % MAX_TIME;
+    last = now;
+    if (!paused || dirty) draw();
+    if (now - sampleStart >= 1000) {
+      if (!frameError) $("status").textContent = paused
+        ? "Paused" : (count * 1000 / (now - sampleStart)).toFixed(1) + " fps";
+      sampleStart = now; count = 0;
+    }
+  }, interval);
+</script>
+</html>

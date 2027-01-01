@@ -1,0 +1,7 @@
+[Unit]
+Description=Gremlin Tavern for the Lapis One
+
+[Service]
+WorkingDirectory=%h/git/lapis-gremlin-tavern
+Environment=PYTHONPATH=%h/git/lapis-gremlin-tavern/src
+ExecStart=/usr/bin/python3 -u -m lapis_tavern --live
