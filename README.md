@@ -6,8 +6,9 @@ and a fourth regular sips a drink in the bottom-left corner.
 
 The wall clock shows local time in 24-hour format. As simulated processing
 ramps up, five visitors walk in and another swings from a lamp. When the swinger
-lands, all ten scramble through flying bottles and popcorn. The visitors leave
-in stages and the four regulars return to their usual spots.
+lands, all ten scramble through a spinning funnel of bottles, cans, and
+popcorn. The visitors leave in stages and the four regulars return to their
+usual spots.
 
 ![Animated Gremlin Tavern demo](docs/tavern-demo.gif)
 

@@ -5,8 +5,8 @@ from lapis_tavern.activity import Activity
 from lapis_tavern.animation import DEMO_LENGTH, Phase, beat, demo, idle_action
 from lapis_tavern.pixels import Surface, png
 from lapis_tavern.tavern import (
-    Tavern, lamp_pose, processing_arrivals, processing_crowd, runner_position,
-    scramble_time, throw_props, typing_lift, walking_stride,
+    Tavern, draw_whirl, lamp_pose, processing_arrivals, processing_crowd, runner_position,
+    scramble_time, throw_props, typing_lift, walking_stride, whirl_strength,
 )
 
 
@@ -86,13 +86,36 @@ class Timeline(unittest.TestCase):
         active = demo(13.5)
         elapsed = scramble_time(active)
         scene = Surface()
-        with patch("lapis_tavern.tavern.draw_tossed_bottle") as bottle:
+        with patch("lapis_tavern.tavern.draw_tossed_bottle") as bottle, \
+                patch("lapis_tavern.tavern.draw_tossed_can") as can:
             throw_props(scene, active, elapsed, False)
         self.assertGreaterEqual(bottle.call_count, 2)
-        self.assertTrue(any(scene.rows))  # popcorn draws independently of bottles
+        self.assertGreaterEqual(can.call_count, 2)
+        self.assertTrue(any(scene.rows))  # Popcorn still renders when bottles and cans are mocked.
         quiet = Surface()
         throw_props(quiet, active, elapsed, True)
         self.assertFalse(any(quiet.rows))
+
+
+    def test_whirl_grows_at_peak_and_clears_as_the_room_settles(self):
+        self.assertEqual(whirl_strength(demo(10), scramble_time(demo(10))), 0)
+        peak = demo(13.5)
+        elapsed = scramble_time(peak)
+        strength = whirl_strength(peak, elapsed)
+        self.assertGreater(strength, 0.8)
+        self.assertEqual(whirl_strength(demo(16.2), scramble_time(demo(16.2))), 0)
+
+        layers = []
+        for foreground in (False, True):
+            first = Surface()
+            second = Surface()
+            draw_whirl(first, elapsed, strength, foreground=foreground)
+            draw_whirl(second, elapsed, strength, foreground=foreground)
+            self.assertTrue(any(first.rows))
+            self.assertEqual(first.rows, second.rows)
+            self.assertFalse(any(first.rows[99:]))
+            layers.append(first.rows)
+        self.assertNotEqual(*layers)
 
 
 class Subtitles(unittest.TestCase):

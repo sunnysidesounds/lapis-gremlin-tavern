@@ -149,14 +149,20 @@ _RUNS = (
 )
 _RUN_ENDS = (_SCRAMBLE_END, 3.53, _SCRAMBLE_END, _SCRAMBLE_END,
              2.46, 2.86, 3.13, 3.46, 3.35, 3.57)
-_THROW_LEADUP = ((3.5, 4, "bottle", 48), (4.05, 1, "popcorn", -38),
-                 (4.74, 5, "bottle", 46), (5.42, 0, "bottle", 39),
-                 (5.78, 6, "popcorn", 47), (5.89, 8, "bottle", -40))
+_THROW_LEADUP = ((3.5, 4, "bottle", 48), (3.8, 2, "can", -45),
+                 (4.05, 1, "popcorn", -38), (4.45, 3, "can", 56),
+                 (4.74, 5, "bottle", 46), (5.16, 4, "popcorn", 38),
+                 (5.42, 0, "bottle", 39), (5.78, 6, "popcorn", 47),
+                 (5.89, 8, "bottle", -40), (6.06, 2, "can", -60))
 _THROW_PERIOD = 2.25
-_THROW_SCRAMBLE = ((0.17, 7, "popcorn", 47), (0.34, 2, "bottle", -47),
+_THROW_SCRAMBLE = ((0.09, 3, "can", 54), (0.17, 7, "popcorn", 47),
+                   (0.34, 2, "bottle", -47), (0.46, 8, "can", -65),
                    (0.55, 4, "bottle", 58), (0.72, 1, "popcorn", -45),
-                   (0.92, 6, "bottle", 39), (1.12, 0, "bottle", -45),
-                   (1.28, 5, "popcorn", 55), (1.50, 9, "bottle", -48))
+                   (0.86, 7, "can", 44), (0.92, 6, "bottle", 39),
+                   (1.04, 3, "popcorn", 52), (1.12, 0, "bottle", -45),
+                   (1.28, 5, "popcorn", 55), (1.50, 9, "bottle", -48),
+                   (1.63, 1, "can", -46), (1.76, 8, "popcorn", -50),
+                   (1.94, 2, "bottle", -56), (2.08, 7, "can", -52))
 
 
 def walking_stride(elapsed):
@@ -269,6 +275,8 @@ def throw_props(c, beat, elapsed, reduced, *, repeat=False, ending=None):
         py = round(y - 5 - 96*travel*(1-travel))
         if prop == "bottle":
             draw_tossed_bottle(c, px, py, int(travel*8) % 4)
+        elif prop == "can":
+            draw_tossed_can(c, px, py, int(travel*11) % 4)
         else:
             c.poly([(px-4, py-3), (px+5, py-3), (px+3, py+4), (px-2, py+4)], 2, 1)
             for n in range(8):
@@ -290,14 +298,76 @@ def draw_tossed_bottle(c, x, y, turn):
     c.line(point(-2, -2), point(-2, 2))
 
 
+def draw_tossed_can(c, x, y, turn):
+    dx, dy = ((1, 0), (1, 1), (0, 1), (-1, 1))[turn]
+
+    def point(u, v):
+        return (x + u*dx - v*dy, y + u*dy + v*dx)
+
+    c.poly([point(u, v) for u, v in
+            ((-3,-2), (2,-2), (3,-1), (3,1), (2,2), (-3,2), (-4,1), (-4,-1))], 0, 1)
+    c.line(point(-2, -1), point(-2, 1))
+    c.line(point(1, -1), point(1, 1), 2)
+
+
+def whirl_strength(beat, elapsed):
+    if elapsed is None:
+        return 0
+    strength = min(1, elapsed / 0.26) * max(0, (beat.chaos - 45) / 51)
+    if beat.live and beat.cooldown is not None:
+        strength *= max(0, 1 - beat.cooldown / 2.2)
+    return strength
+
+
+def draw_whirl(c, elapsed, strength, *, foreground):
+    if strength <= 0:
+        return
+    # The rings narrow toward the floor, with props crossing in front of and behind the crowd.
+    for tier, (radius, height, y) in enumerate(((61, 8, 39), (44, 6, 57), (24, 4, 79))):
+        center = 103 + round(6 * sin(elapsed * 1.6 + tier * 0.72))
+        for offset in (0, pi):
+            angle = elapsed * (4.4 + tier * 0.48) + tier * 1.18 + offset
+            if (sin(angle) >= 0) != foreground:
+                continue
+            tail = None
+            for step in range(1 + round(strength * 10)):
+                phase = angle - step * 0.13
+                if (sin(phase) >= 0) != foreground:
+                    break
+                point = (center + round(radius * cos(phase)), y + round(height * sin(phase)))
+                if tail is not None:
+                    shade = 1 if foreground and step < 4 else 2 if step < 7 else 3
+                    c.line(tail, point, shade)
+                tail = point
+            hx = center + round(radius * cos(angle))
+            hy = y + round(height * sin(angle))
+            turn = int(elapsed * 7 + tier) % 4
+            if strength > 0.53 and tier == 0:
+                draw_tossed_bottle(c, hx, hy, turn)
+            elif strength > 0.42 and tier == 1:
+                draw_tossed_can(c, hx, hy, turn)
+            else:
+                c.rect(hx, hy, 2, 2)
+            for kernel in range(round(3 * strength)):
+                phase = angle - 0.21 - kernel * 0.24
+                if (sin(phase) >= 0) == foreground:
+                    offset_x = (kernel % 2) * 5 - 2
+                    px = center + round((radius + offset_x) * cos(phase))
+                    py = y + round(height * sin(phase)) + (kernel - 1) * 3
+                    c.rect(px, py, 2, 1 + kernel % 2)
+
+
 def processing_crowd(c, beat, reduced):
     count = processing_arrivals(beat)
     elapsed = scramble_time(beat)
     if elapsed is not None:
         repeat = looping_scramble(beat)
         ending = max(0, elapsed-beat.cooldown) if repeat and beat.cooldown is not None else None
+        strength = 0 if reduced else whirl_strength(beat, elapsed)
+        draw_whirl(c, elapsed, strength, foreground=False)
         scramble(c, elapsed, reduced, _RESIDENTS + count, repeat=repeat, ending=ending)
         throw_props(c, beat, elapsed, reduced, repeat=repeat, ending=ending)
+        draw_whirl(c, elapsed, strength, foreground=True)
         return
 
     peak = beat.chaos if beat.peak_chaos is None else beat.peak_chaos
