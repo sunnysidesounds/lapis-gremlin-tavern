@@ -46,7 +46,8 @@ starts on demand. Four gremlins stay on screen while chat is idle. As the
 native light strip reports a longer busy period, the Hacker types faster and
 more visitors arrive. After a short lamp swing, the full scramble continues
 for as long as the light reports activity. The crowd winds down when the
-light returns to idle.
+light returns to idle. A single subtitle cycles through 20 original gremlin
+lines during activity and says goodbye after the visitors leave.
 This shared indicator reports device activity without providing per-chat
 status or token speed.
 

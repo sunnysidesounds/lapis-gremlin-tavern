@@ -1,6 +1,7 @@
 from datetime import datetime
 import unittest
 from unittest.mock import patch
+from lapis_tavern.activity import Activity
 from lapis_tavern.animation import DEMO_LENGTH, Phase, beat, demo, idle_action
 from lapis_tavern.pixels import Surface, png
 from lapis_tavern.tavern import (
@@ -92,6 +93,46 @@ class Timeline(unittest.TestCase):
         quiet = Surface()
         throw_props(quiet, active, elapsed, True)
         self.assertFalse(any(quiet.rows))
+
+
+class Subtitles(unittest.TestCase):
+    def test_working_captions_rotate_without_repeating_before_all_twenty(self):
+        scene = Tavern(seed=19)
+        working = beat(Phase.PROCESSING, 0)
+        lines = [scene.subtitle(index * 2.4 + 0.1, working) for index in range(20)]
+        self.assertEqual(len(set(lines)), 20)
+        self.assertTrue(all(len(line) <= 38 and "\n" not in line for line in lines))
+        self.assertEqual(scene.subtitle(48.1, working), lines[0])
+        self.assertIsNone(scene.subtitle(0, beat(Phase.IDLE, 0)))
+
+    def test_live_goodbye_waits_until_the_visitors_exit(self):
+        live = Activity()
+        scene = Tavern()
+        for now in range(14):
+            live.observe(now, True)
+        self.assertIsNotNone(scene.subtitle(13, live.frame(13)))
+        live.observe(14, False)
+        self.assertIsNone(scene.subtitle(14, live.frame(14)))
+        live.observe(15, False)
+        live.observe(16, False)
+        self.assertIsNone(scene.subtitle(16, live.frame(16)))
+        live.observe(17, False)
+        self.assertTrue(scene.subtitle(17, live.frame(17)).startswith("Goodbye"))
+        live.observe(18, False)
+        self.assertIsNone(scene.subtitle(18, live.frame(18)))
+
+    def test_demo_footer_keeps_native_toolbar_clear(self):
+        scene = Tavern()
+        idle = scene.render(0, demo(0))
+        working = scene.render(8, demo(8))
+        goodbye = scene.render(17, demo(17))
+        def subtitle_pixels(frame):
+            return b"".join(frame[y*50+9:(y+1)*50] for y in range(202, 214))
+
+        for frame in (working, goodbye):
+            self.assertTrue(any(subtitle_pixels(frame)))
+            self.assertEqual(frame[214*50:], bytes(26*50))
+        self.assertFalse(any(subtitle_pixels(idle)))
 
 
 class Frames(unittest.TestCase):

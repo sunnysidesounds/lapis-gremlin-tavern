@@ -343,6 +343,52 @@ def processing_crowd(c, beat, reduced):
     throw_props(c, beat, None, reduced)
 
 
+_WORKING_LINES = (
+    "Clack clack - back to work!",
+    "Grease the gears!",
+    "Feed the machine a chip!",
+    "Easy on the keyboard!",
+    "One more wire oughta do it",
+    "Hack and snack!",
+    "Shuffle those bytes!",
+    "Who plugged in the jukebox?",
+    "Wake up that old monitor!",
+    "Tap tap - mind the sparks!",
+    "I can smell the circuits",
+    "Pop goes the power supply!",
+    "Work now - poker later!",
+    "The screen is making faces",
+    "Pass me that loose cable",
+    "More sparks - fewer questions!",
+    "Keep the chips coming!",
+    "Boot it up and boogie!",
+    "This key tastes funny",
+    "Punch those keys - la la la!",
+)
+_GOODBYE_LINE = "Goodbye - see ya next round!"
+
+
+def visitors_have_left(beat):
+    if beat.cooldown is None:
+        return False
+    count = processing_arrivals(beat)
+    if not count:
+        return True
+    elapsed = scramble_time(beat)
+    if elapsed is None:
+        return False
+    since_exit = min(elapsed, beat.cooldown) if looping_scramble(beat) else elapsed
+    last_exit = max(_RUN_ENDS[_RESIDENTS:_RESIDENTS+count]) - _SCRAMBLE_AT
+    return since_exit >= last_exit
+
+
+def draw_subtitle(c, text):
+    width = 4 * len(text)
+    x = max(40, (200 - width) // 2)
+    c.rect(x-2, 99, width+4, 8, 0)
+    c.label(x, 101, text)
+
+
 def _swing_position(age, reduced):
     elapsed = max(0, age - _SWING_AT)
     amplitude = 0.34 if reduced else 0.98
@@ -528,6 +574,19 @@ class Tavern:
     def __init__(self, seed=1986, reduced=False):
         self.seed = seed
         self.reduced = reduced
+        self.working_lines = list(_WORKING_LINES)
+        Random(seed).shuffle(self.working_lines)
+
+    def subtitle(self, time, beat):
+        if beat.phase == Phase.SUCCESS and beat.age < 1.5:
+            return _GOODBYE_LINE
+        if beat.phase not in (Phase.PROMPT, Phase.PROCESSING):
+            return None
+        if visitors_have_left(beat):
+            return _GOODBYE_LINE
+        if beat.live and beat.cooldown is not None:
+            return None
+        return self.working_lines[int(time / 2.4) % len(self.working_lines)]
 
     def render(self, time, beat, now=None):
         phase, age, chaos = beat.phase, beat.age, beat.chaos
@@ -596,4 +655,7 @@ class Tavern:
                 x = 102 + (n-5)*int(4+age*6)
                 y = 53 - int(age*(14+n%4*6) - age*age*12) + n%3*5
                 c.box(x,y,4,5) if n%3 == 0 else c.rect(x,y,2,1)
+        subtitle = self.subtitle(time, beat)
+        if subtitle:
+            draw_subtitle(c, subtitle)
         return c.frame()
